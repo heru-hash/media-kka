@@ -77,6 +77,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
     if (role !== "siswa") {
       setShowStudentFinder(false);
     }
+    const cur = identifier.trim().toLowerCase();
+    if (role === "admin" && (cur.startsWith("x1-") || cur.startsWith("x2-") || cur.includes("@xaphpi") || cur === "guru" || cur === "guru@aphpi.sch.id")) {
+      setIdentifier("");
+      setPassword("");
+    } else if (role === "guru" && (cur.startsWith("x1-") || cur.startsWith("x2-") || cur.includes("@xaphpi") || cur === "admin" || cur === "admin@aphpi.sch.id" || cur === "heru@smanike-gresik.sch.id")) {
+      setIdentifier("");
+      setPassword("");
+    } else if (role === "siswa" && (cur === "admin" || cur === "admin@aphpi.sch.id" || cur === "heru@smanike-gresik.sch.id" || cur === "guru" || cur === "guru@aphpi.sch.id")) {
+      setIdentifier("");
+      setPassword("");
+    }
   };
 
   const handlePickStudent = (student: UserAccount) => {
@@ -319,6 +330,73 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   </select>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Quick-Select Helper for Guru & Admin */}
+          {selectedRole === "admin" && (
+            <div className="mb-4 rounded-2xl border border-[#DCE7F0] bg-[#F8FBFD] p-3.5 space-y-2">
+              <p className="text-xs font-semibold text-[#0369A1]">
+                Pilih Akun Admin (klik untuk mengisi kolom User):
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIdentifier("admin");
+                    clearErrors();
+                  }}
+                  className={`text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
+                    identifier.trim().toLowerCase() === "admin" ||
+                    identifier.trim().toLowerCase() === "admin@aphpi.sch.id"
+                      ? "bg-sky-50 border-[#0369A1] text-[#0F2337]"
+                      : "bg-white border-[#DCE7F0] text-slate-700 hover:bg-sky-50/50"
+                  }`}
+                >
+                  <span className="block font-bold">Admin Lab APHPI</span>
+                  <span className="font-mono-num text-[11px] text-slate-500">User: admin · Sandi: 123</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIdentifier("heru@smanike-gresik.sch.id");
+                    clearErrors();
+                  }}
+                  className={`text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
+                    identifier.trim().toLowerCase() === "heru@smanike-gresik.sch.id" ||
+                    identifier.trim().toLowerCase() === "heru"
+                      ? "bg-sky-50 border-[#0369A1] text-[#0F2337]"
+                      : "bg-white border-[#DCE7F0] text-slate-700 hover:bg-sky-50/50"
+                  }`}
+                >
+                  <span className="block font-bold">Heru (Admin Utama)</span>
+                  <span className="font-mono-num text-[11px] text-slate-500">User: heru · Sandi: 123</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {selectedRole === "guru" && (
+            <div className="mb-4 rounded-2xl border border-[#DCE7F0] bg-[#F8FBFD] p-3.5 space-y-2">
+              <p className="text-xs font-semibold text-[#0369A1]">
+                Akun Guru Pengampu (klik untuk mengisi kolom User):
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setIdentifier("guru");
+                  clearErrors();
+                }}
+                className={`w-full text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
+                  identifier.trim().toLowerCase() === "guru" ||
+                  identifier.trim().toLowerCase() === "guru@aphpi.sch.id"
+                    ? "bg-sky-50 border-[#0369A1] text-[#0F2337]"
+                    : "bg-white border-[#DCE7F0] text-slate-700 hover:bg-sky-50/50"
+                }`}
+              >
+                <span className="block font-bold">Guru Pengampu KKA APHPI</span>
+                <span className="font-mono-num text-[11px] text-slate-500">User: guru · Sandi: 123</span>
+              </button>
             </div>
           )}
 

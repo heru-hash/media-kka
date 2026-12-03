@@ -374,7 +374,7 @@ function formatGoogleAuthError(err: unknown): Error {
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes("auth/popup-blocked")) {
     return new Error(
-      "Jendela login Google diblokir oleh browser. Izinkan pop-up untuk situs ini atau gunakan login User & Kata Sandi di atas."
+      "Jendela login Google diblokir oleh browser. Izinkan pop-up untuk situs ini atau gunakan login User & Kata Sandi di atas (misal: heru / admin, sandi: 123)."
     );
   }
   if (msg.includes("auth/popup-closed-by-user") || msg.includes("auth/cancelled-popup-request")) {
@@ -382,11 +382,24 @@ function formatGoogleAuthError(err: unknown): Error {
   }
   if (msg.includes("auth/unauthorized-domain")) {
     return new Error(
-      "Domain aplikasi belum terdaftar di Authorized Domains Firebase Auth. Gunakan login User & Kata Sandi di atas agar langsung masuk."
+      "Domain ini belum terdaftar di Authorized Domains Firebase Auth. Gunakan login User & Kata Sandi di atas (misal: heru atau admin, sandi: 123) untuk langsung masuk."
+    );
+  }
+  if (
+    msg.includes("auth/operation-not-supported-in-this-environment") ||
+    msg.includes("auth/web-storage-unsupported")
+  ) {
+    return new Error(
+      "Browser membatasi pop-up Google di dalam iframe pratinjau. Gunakan login User & Kata Sandi di atas (admin / heru, sandi: 123) atau buka aplikasi di tab baru."
     );
   }
   if (msg.includes("auth/network-request-failed")) {
     return new Error("Koneksi internet bermasalah saat menghubungi Google Auth.");
+  }
+  if (msg.includes("auth/internal-error")) {
+    return new Error(
+      "Layanan pop-up Google mengalami gangguan sementara. Silakan gunakan login User & Kata Sandi di atas."
+    );
   }
   return err instanceof Error ? err : new Error("Gagal masuk dengan Google.");
 }
@@ -502,26 +515,32 @@ export async function loginWithGoogle(options?: {
       };
 
   try {
+    const safeName = (account.nama || "Pengguna").trim().slice(0, 120);
+    const validName = safeName.length >= 2 ? safeName : "Pengguna";
+    const safeNis = account.nisNip ? String(account.nisNip).slice(0, 60) : undefined;
+    const safeKelas = account.kelas ? String(account.kelas).slice(0, 40) : undefined;
+    const safeCreatedAt = (existingUserSnapData?.dibuatPada || account.dibuatPada || new Date().toISOString()).slice(0, 40);
+
     if (existingUserSnapData) {
       if (email === ADMIN_EMAIL || resolvedRole === "admin") {
         const adminPayload: Record<string, unknown> = {
-          id: existingUserSnapData.id || account.id,
+          id: uid,
           uid,
-          nama: account.nama,
+          nama: validName,
           email: account.email,
           role: "admin",
           aktif: true,
-          dibuatPada: existingUserSnapData.dibuatPada || account.dibuatPada,
+          dibuatPada: safeCreatedAt,
         };
-        if (account.nisNip) adminPayload.nisNip = account.nisNip;
-        await setDoc(doc(firebaseDbInstance, "users", uid), adminPayload, { merge: true });
+        if (safeNis) adminPayload.nisNip = safeNis;
+        await setDoc(doc(firebaseDbInstance, "users", uid), adminPayload);
       } else {
         // Non-admin update must only touch ['nama', 'kelas', 'nisNip'] per firestore.rules
         const updateFields: Record<string, unknown> = {
-          nama: account.nama,
+          nama: validName,
         };
-        if (account.kelas) updateFields.kelas = account.kelas;
-        if (account.nisNip) updateFields.nisNip = account.nisNip;
+        if (safeKelas) updateFields.kelas = safeKelas;
+        if (safeNis) updateFields.nisNip = safeNis;
         await updateDoc(doc(firebaseDbInstance, "users", uid), updateFields);
       }
     } else if (email === ADMIN_EMAIL || resolvedRole === "siswa") {
@@ -529,14 +548,14 @@ export async function loginWithGoogle(options?: {
       const createPayload: Record<string, unknown> = {
         id: uid,
         uid,
-        nama: account.nama,
+        nama: validName,
         email: account.email,
         role: email === ADMIN_EMAIL ? "admin" : "siswa",
         aktif: account.aktif,
-        dibuatPada: account.dibuatPada,
+        dibuatPada: safeCreatedAt,
       };
-      if (account.kelas) createPayload.kelas = account.kelas;
-      if (account.nisNip) createPayload.nisNip = account.nisNip;
+      if (safeKelas && email !== ADMIN_EMAIL) createPayload.kelas = safeKelas;
+      if (safeNis) createPayload.nisNip = safeNis;
       await setDoc(doc(firebaseDbInstance, "users", uid), createPayload);
     }
 
@@ -544,12 +563,16 @@ export async function loginWithGoogle(options?: {
       await setDoc(doc(firebaseDbInstance, "admins", uid), {
         uid,
         email,
-        nama: account.nama,
-        createdAt: new Date().toISOString(),
+        nama: validName,
+        createdAt: new Date().toISOString().slice(0, 40),
       });
     }
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+    if (serverUser) {
+      console.warn("Non-fatal Firestore mirror warning during Google login:", err);
+    } else {
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+    }
   }
 
   return {

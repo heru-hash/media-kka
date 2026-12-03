@@ -432,6 +432,9 @@ export async function verifySessionTokenAsync(token: string): Promise<StoredUser
     await syncRosterFromCloud(store);
     user = store.users.find((u) => u.id === decoded.sub);
   }
+  if (!user && decoded.role === "admin" && decoded.email === ADMIN_GOOGLE_EMAIL) {
+    user = store.users.find((u) => u.email.toLowerCase() === ADMIN_GOOGLE_EMAIL);
+  }
   if (!user) {
     if (decoded.role === "siswa" && decoded.email) {
       return {
@@ -475,11 +478,15 @@ export async function authenticateCredentials(
     const nisLower = (u.nisNip || "").trim().toLowerCase();
     const nisCompact = nisLower.replace(/[\s-]+/g, "");
     const namaLower = u.nama.trim().toLowerCase().replace(/\s+/g, " ");
+    const isAdminAlias =
+      u.id === "usr-admin-heru" &&
+      (clean === "heru" || clean === "admin utama" || clean === "admin sekolah");
     return (
       emailLower === clean ||
       usernamePart === clean ||
       (nisLower && nisLower !== "-" && (nisLower === clean || nisCompact === cleanCompact)) ||
-      namaLower === clean
+      namaLower === clean ||
+      isAdminAlias
     );
   });
 
