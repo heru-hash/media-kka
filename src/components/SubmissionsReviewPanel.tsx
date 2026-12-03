@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Award, CheckCircle2, Download, Eye, Printer, RefreshCw, Search, ShieldAlert, X } from "lucide-react";
+import { Award, CheckCircle2, Download, Eye, Printer, RefreshCw, RotateCcw, Search, ShieldAlert, Trash2, X } from "lucide-react";
 import { StudentSubmission, UserAccount } from "../types";
 import { FlowchartCanvas } from "./FlowchartCanvas";
 import { SchoolLetterhead } from "./SchoolLetterhead";
@@ -9,6 +9,8 @@ interface SubmissionsReviewPanelProps {
   users?: UserAccount[];
   submissions: StudentSubmission[];
   onUpdateSubmission: (updated: StudentSubmission) => Promise<void>;
+  onDeleteSubmission?: (id: string) => Promise<void>;
+  onResetSubmissions?: (kelas?: string) => Promise<void>;
   onRefreshSubmissions?: () => Promise<void>;
   lastSyncTime?: string | null;
 }
@@ -18,6 +20,8 @@ export const SubmissionsReviewPanel: React.FC<SubmissionsReviewPanelProps> = ({
   users = [],
   submissions,
   onUpdateSubmission,
+  onDeleteSubmission,
+  onResetSubmissions,
   onRefreshSubmissions,
   lastSyncTime,
 }) => {
@@ -30,6 +34,11 @@ export const SubmissionsReviewPanel: React.FC<SubmissionsReviewPanelProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [reviewSavedNotice, setReviewSavedNotice] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [confirmDeleteSub, setConfirmDeleteSub] = useState<StudentSubmission | null>(null);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [mutatingDelete, setMutatingDelete] = useState(false);
+  const [rekapNotice, setRekapNotice] = useState<string | null>(null);
+  const [rekapError, setRekapError] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -149,6 +158,50 @@ export const SubmissionsReviewPanel: React.FC<SubmissionsReviewPanelProps> = ({
     setTimeout(() => window.print(), 80);
   };
 
+  const handleConfirmDeleteSingle = async () => {
+    if (!confirmDeleteSub || !onDeleteSubmission) return;
+    setMutatingDelete(true);
+    setRekapNotice(null);
+    setRekapError(null);
+    const target = confirmDeleteSub;
+    try {
+      await onDeleteSubmission(target.id);
+      if (selectedId === target.id) setSelectedId(null);
+      setConfirmDeleteSub(null);
+      setRekapNotice(`Hasil ujian "${target.siswaNama}" telah dihapus dari rekap.`);
+    } catch (err) {
+      setRekapError(
+        err instanceof Error ? err.message : "Gagal menghapus hasil ujian siswa."
+      );
+    } finally {
+      setMutatingDelete(false);
+    }
+  };
+
+  const handleConfirmReset = async (kelas?: string) => {
+    if (!onResetSubmissions) return;
+    setMutatingDelete(true);
+    setRekapNotice(null);
+    setRekapError(null);
+    try {
+      await onResetSubmissions(kelas);
+      setSelectedId(null);
+      setConfirmDeleteSub(null);
+      setConfirmResetOpen(false);
+      setRekapNotice(
+        kelas
+          ? `Hasil rekap kelas ${kelas} telah direset menjadi 0.`
+          : "Seluruh hasil rekap telah direset menjadi 0."
+      );
+    } catch (err) {
+      setRekapError(
+        err instanceof Error ? err.message : "Gagal mereset hasil rekap."
+      );
+    } finally {
+      setMutatingDelete(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* KPI Summary */}
@@ -254,8 +307,109 @@ export const SubmissionsReviewPanel: React.FC<SubmissionsReviewPanelProps> = ({
               <Download className="w-4 h-4 text-[#0369A1]" />
               Ekspor CSV
             </button>
+            {onResetSubmissions && (
+              <button
+                type="button"
+                disabled={submissions.length === 0 || mutatingDelete}
+                onClick={() => {
+                  setConfirmDeleteSub(null);
+                  setRekapNotice(null);
+                  setRekapError(null);
+                  setConfirmResetOpen((prev) => !prev);
+                }}
+                className="min-h-[40px] px-3.5 py-2 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 border border-rose-200 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Reset Rekap (0)
+              </button>
+            )}
           </div>
         </div>
+
+        {confirmResetOpen && onResetSubmissions && (
+          <div className="no-print p-4 rounded-xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-rose-950 space-y-0.5">
+              <p className="font-bold">Konfirmasi Reset Hasil Rekap ke 0</p>
+              <p>
+                {classFilter === "ALL"
+                  ? `Semua ${submissions.length} hasil pengumpulan siswa akan dihapus agar hitungan rekap kembali ke 0.`
+                  : `Pilih untuk mereset ${filtered.length} hasil kelas ${classFilter} atau seluruh ${submissions.length} hasil rekap menjadi 0.`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {classFilter !== "ALL" && filtered.length > 0 && (
+                <button
+                  type="button"
+                  disabled={mutatingDelete}
+                  onClick={() => handleConfirmReset(classFilter)}
+                  className="min-h-[36px] px-3 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white rounded-xl text-xs font-semibold"
+                >
+                  {mutatingDelete ? "Mereset..." : `Reset ${classFilter} (0)`}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={mutatingDelete || submissions.length === 0}
+                onClick={() => handleConfirmReset(undefined)}
+                className="min-h-[36px] px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl text-xs font-semibold"
+              >
+                {mutatingDelete ? "Mereset..." : "Ya, Reset Semua jadi 0"}
+              </button>
+              <button
+                type="button"
+                disabled={mutatingDelete}
+                onClick={() => setConfirmResetOpen(false)}
+                className="min-h-[36px] px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold"
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        )}
+
+        {confirmDeleteSub && onDeleteSubmission && (
+          <div className="no-print p-4 rounded-xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-rose-950 space-y-0.5">
+              <p className="font-bold">Hapus Hasil Ujian Siswa</p>
+              <p>
+                Hapus hasil milik <strong>{confirmDeleteSub.siswaNama}</strong> ({confirmDeleteSub.siswaKelas}) dari rekap?
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={mutatingDelete}
+                onClick={handleConfirmDeleteSingle}
+                className="min-h-[36px] px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl text-xs font-semibold"
+              >
+                {mutatingDelete ? "Menghapus..." : "Ya, Hapus"}
+              </button>
+              <button
+                type="button"
+                disabled={mutatingDelete}
+                onClick={() => setConfirmDeleteSub(null)}
+                className="min-h-[36px] px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold"
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        )}
+
+        {rekapNotice && (
+          <div className="no-print p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium">
+            {rekapNotice}
+          </div>
+        )}
+
+        {rekapError && (
+          <div
+            role="alert"
+            className="no-print p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-medium"
+          >
+            {rekapError}
+          </div>
+        )}
 
         <div className="no-print relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -317,14 +471,33 @@ export const SubmissionsReviewPanel: React.FC<SubmissionsReviewPanelProps> = ({
                       <span className="font-semibold">{sub.interpretasi.level}</span>
                     </td>
                     <td className="no-print py-3 pl-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openDetail(sub)}
-                        className="min-h-[36px] px-3 py-1 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0369A1] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        Periksa &amp; PDF
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openDetail(sub)}
+                          className="min-h-[36px] px-3 py-1 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0369A1] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Periksa &amp; PDF
+                        </button>
+                        {onDeleteSubmission && (
+                          <button
+                            type="button"
+                            disabled={mutatingDelete}
+                            onClick={() => {
+                              setConfirmResetOpen(false);
+                              setRekapNotice(null);
+                              setRekapError(null);
+                              setConfirmDeleteSub(sub);
+                            }}
+                            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 border border-rose-200 inline-flex items-center justify-center"
+                            title={`Hapus hasil ${sub.siswaNama}`}
+                            aria-label={`Hapus hasil ${sub.siswaNama}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -382,7 +555,7 @@ export const SubmissionsReviewPanel: React.FC<SubmissionsReviewPanelProps> = ({
                     {selected.interpretasi.level}
                   </p>
                 </div>
-                <div className="no-print flex items-center gap-2">
+                <div className="no-print flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -391,6 +564,22 @@ export const SubmissionsReviewPanel: React.FC<SubmissionsReviewPanelProps> = ({
                     <Printer className="w-4 h-4" />
                     Cetak Lampiran PDF (A4)
                   </button>
+                  {onDeleteSubmission && (
+                    <button
+                      type="button"
+                      disabled={mutatingDelete}
+                      onClick={() => {
+                        setConfirmResetOpen(false);
+                        setRekapNotice(null);
+                        setRekapError(null);
+                        setConfirmDeleteSub(selected);
+                      }}
+                      className="min-h-[40px] px-3 py-2 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 border border-rose-200 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      Hapus
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSelectedId(null)}

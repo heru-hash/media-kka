@@ -22,7 +22,9 @@ import {
   loginWithGoogle,
   logoutAccount,
   removeQuestion,
+  removeSubmission,
   removeUser,
+  resetSubmissions,
   saveQuestion,
   saveSubmission,
   subscribeAuthReady,
@@ -433,6 +435,16 @@ export default function App() {
               setSubmissions(next);
               setLastSyncTime(new Date().toLocaleTimeString("id-ID"));
             }}
+            onDeleteSubmission={async (id) => {
+              const next = await removeSubmission(id);
+              setSubmissions(next);
+              setLastSyncTime(new Date().toLocaleTimeString("id-ID"));
+            }}
+            onResetSubmissions={async (kelas) => {
+              const next = await resetSubmissions(kelas);
+              setSubmissions(next);
+              setLastSyncTime(new Date().toLocaleTimeString("id-ID"));
+            }}
             onRefreshSubmissions={refreshSubmissionsOnly}
             lastSyncTime={lastSyncTime}
             onFirebaseChanged={() => loadAllData(currentUser)}
@@ -473,6 +485,16 @@ export default function App() {
             }}
             onUpdateSubmission={async (s) => {
               const next = await saveSubmission(s);
+              setSubmissions(next);
+              setLastSyncTime(new Date().toLocaleTimeString("id-ID"));
+            }}
+            onDeleteSubmission={async (id) => {
+              const next = await removeSubmission(id);
+              setSubmissions(next);
+              setLastSyncTime(new Date().toLocaleTimeString("id-ID"));
+            }}
+            onResetSubmissions={async (kelas) => {
+              const next = await resetSubmissions(kelas);
               setSubmissions(next);
               setLastSyncTime(new Date().toLocaleTimeString("id-ID"));
             }}

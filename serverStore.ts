@@ -224,6 +224,9 @@ interface StoreData {
   users: StoredUser[];
   questions: ExamQuestion[];
   submissions: StudentSubmission[];
+  deletedSubmissions?: Record<string, string>;
+  recapResetAt?: string;
+  classResetAt?: Record<string, string>;
 }
 
 export interface SessionTokenPayload {
@@ -282,6 +285,13 @@ function ensureStoreLoaded(): StoreData {
         users: Array.isArray(parsed.users) ? parsed.users : [],
         questions: Array.isArray(parsed.questions) ? parsed.questions : [...DEFAULT_QUESTIONS],
         submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
+        deletedSubmissions:
+          parsed.deletedSubmissions && typeof parsed.deletedSubmissions === "object"
+            ? parsed.deletedSubmissions
+            : {},
+        recapResetAt: typeof parsed.recapResetAt === "string" ? parsed.recapResetAt : undefined,
+        classResetAt:
+          parsed.classResetAt && typeof parsed.classResetAt === "object" ? parsed.classResetAt : {},
       };
       if (cachedStore.users.length > 0) {
         return cachedStore;
@@ -304,6 +314,8 @@ function ensureStoreLoaded(): StoreData {
     users: seededUsers,
     questions: [...DEFAULT_QUESTIONS],
     submissions: [],
+    deletedSubmissions: {},
+    classResetAt: {},
   };
   persistStore(cachedStore);
   return cachedStore;
@@ -895,6 +907,40 @@ export async function deleteQuestionByStaff(questionId: string): Promise<ExamQue
   return store.questions;
 }
 
+function isSubmissionSuppressed(sub: StudentSubmission, store: StoreData): boolean {
+  const sentAt = sub.waktuKirim || "";
+  if (store.recapResetAt && (!sentAt || sentAt <= store.recapResetAt)) {
+    return true;
+  }
+  const clsReset = sub.siswaKelas ? store.classResetAt?.[sub.siswaKelas] : undefined;
+  if (clsReset && (!sentAt || sentAt <= clsReset)) {
+    return true;
+  }
+  const delAt = store.deletedSubmissions?.[sub.id];
+  if (delAt && (!sentAt || sentAt <= delAt)) {
+    return true;
+  }
+  return false;
+}
+
+function nextMonotonicTimestamp(store: StoreData, subId: string, siswaKelas?: string, requested?: string): string {
+  let candidate = requested || new Date().toISOString();
+  const barriers = [
+    store.recapResetAt,
+    siswaKelas ? store.classResetAt?.[siswaKelas] : undefined,
+    store.deletedSubmissions?.[subId],
+  ].filter((x): x is string => Boolean(x));
+
+  for (const barrier of barriers) {
+    if (candidate <= barrier) {
+      const parsed = Date.parse(barrier);
+      const bumped = Number.isFinite(parsed) ? new Date(parsed + 1).toISOString() : new Date().toISOString();
+      if (bumped > candidate) candidate = bumped;
+    }
+  }
+  return candidate;
+}
+
 export async function listSubmissionsForCaller(caller: StoredUser): Promise<StudentSubmission[]> {
   const store = ensureStoreLoaded();
   const db = getServerFirestore();
@@ -905,10 +951,16 @@ export async function listSubmissionsForCaller(caller: StoredUser): Promise<Stud
         query(collection(db, "hasil_ujian"), where("nilaiOtomatis", ">=", 0))
       );
       const cloudMap = new Map<string, StudentSubmission>();
-      store.submissions.forEach((s) => cloudMap.set(s.id, s));
+      store.submissions.forEach((s) => {
+        if (!isSubmissionSuppressed(s, store)) {
+          cloudMap.set(s.id, s);
+        }
+      });
       snap.docs.forEach((d) => {
         const sub = d.data() as StudentSubmission;
-        cloudMap.set(sub.id, sub);
+        if (!isSubmissionSuppressed(sub, store)) {
+          cloudMap.set(sub.id, sub);
+        }
       });
       store.submissions = Array.from(cloudMap.values()).sort((a, b) =>
         (b.waktuKirim || "").localeCompare(a.waktuKirim || "")
@@ -919,14 +971,82 @@ export async function listSubmissionsForCaller(caller: StoredUser): Promise<Stud
     }
   }
 
-  const sorted = [...store.submissions].sort((a, b) =>
-    (b.waktuKirim || "").localeCompare(a.waktuKirim || "")
-  );
+  const sorted = store.submissions
+    .filter((s) => !isSubmissionSuppressed(s, store))
+    .sort((a, b) => (b.waktuKirim || "").localeCompare(a.waktuKirim || ""));
   if (caller.role === "admin" || caller.role === "guru") {
     return sorted;
   }
   return sorted.filter(
     (s) => s.siswaId === caller.id || (caller.uid && s.siswaUid === caller.uid)
+  );
+}
+
+export async function deleteSubmissionByStaff(submissionId: string): Promise<StudentSubmission[]> {
+  const store = ensureStoreLoaded();
+  const cleanId = submissionId.trim();
+  if (!cleanId) return store.submissions;
+
+  const nowIso = new Date().toISOString();
+  store.deletedSubmissions = {
+    ...(store.deletedSubmissions || {}),
+    [cleanId]: nowIso,
+  };
+  store.submissions = store.submissions.filter((s) => s.id !== cleanId);
+  persistStore(store);
+
+  const db = getServerFirestore();
+  if (db) {
+    try {
+      await deleteDoc(doc(db, "hasil_ujian", cleanId));
+    } catch {
+      // Deletion via unauthenticated lite SDK may be blocked by Firestore security rules; tombstone suppresses re-import
+    }
+  }
+
+  return [...store.submissions].sort((a, b) =>
+    (b.waktuKirim || "").localeCompare(a.waktuKirim || "")
+  );
+}
+
+export async function resetSubmissionsByStaff(kelas?: string): Promise<StudentSubmission[]> {
+  const store = ensureStoreLoaded();
+  const cleanClass = (kelas || "").trim();
+  const nowIso = new Date().toISOString();
+
+  const targets = cleanClass
+    ? store.submissions.filter((s) => s.siswaKelas === cleanClass)
+    : [...store.submissions];
+
+  if (cleanClass) {
+    store.classResetAt = {
+      ...(store.classResetAt || {}),
+      [cleanClass]: nowIso,
+    };
+    store.submissions = store.submissions.filter((s) => s.siswaKelas !== cleanClass);
+  } else {
+    store.recapResetAt = nowIso;
+    store.classResetAt = {};
+    store.deletedSubmissions = {};
+    store.submissions = [];
+  }
+  persistStore(store);
+
+  const db = getServerFirestore();
+  if (db && targets.length > 0) {
+    await Promise.all(
+      targets.map(async (sub) => {
+        try {
+          await deleteDoc(doc(db, "hasil_ujian", sub.id));
+        } catch {
+          // Firestore security rules require Firebase Admin auth for direct delete; tombstones prevent re-import
+        }
+      })
+    );
+  }
+
+  return [...store.submissions].sort((a, b) =>
+    (b.waktuKirim || "").localeCompare(a.waktuKirim || "")
   );
 }
 
@@ -943,19 +1063,28 @@ export async function saveSubmissionForCaller(
     }
     const autoScore = Math.max(0, Math.min(100, Number(incoming.nilaiOtomatis) || 0));
     const subId = `sub-${caller.id}-${incoming.questionId}`;
+    const resolvedKelas = caller.kelas || incoming.siswaKelas || "X APHPi 1";
 
     if (db) {
       try {
         const existingSnap = await getDoc(doc(db, "hasil_ujian", subId));
-        if (existingSnap.exists() && existingSnap.data()?.ditinjauOleh) {
-          return {
-            error: "Hasil ujian Anda sudah ditinjau dan dinilai oleh Guru.",
-            status: 409,
-          };
+        if (existingSnap.exists()) {
+          const existingData = existingSnap.data() as StudentSubmission;
+          if (existingData?.ditinjauOleh && !isSubmissionSuppressed(existingData, store)) {
+            return {
+              error: "Hasil ujian Anda sudah ditinjau dan dinilai oleh Guru.",
+              status: 409,
+            };
+          }
         }
       } catch (err) {
         console.error("Cloud submission pre-check warning:", err);
       }
+    }
+
+    const submitTime = nextMonotonicTimestamp(store, subId, resolvedKelas, incoming.waktuKirim);
+    if (store.deletedSubmissions && store.deletedSubmissions[subId]) {
+      delete store.deletedSubmissions[subId];
     }
 
     const sanitizedSub: StudentSubmission = {
@@ -965,14 +1094,14 @@ export async function saveSubmissionForCaller(
       siswaUid: caller.uid || caller.id,
       siswaNama: caller.nama,
       siswaEmail: caller.email,
-      siswaKelas: caller.kelas || incoming.siswaKelas || "X APHPi 1",
+      siswaKelas: resolvedKelas,
       siswaNis: caller.nisNip || incoming.siswaNis || "-",
       nilaiOtomatis: autoScore,
       nilaiAkhir: autoScore,
       catatanGuru: undefined,
       ditinjauOleh: undefined,
       waktuTinjau: undefined,
-      waktuKirim: incoming.waktuKirim || new Date().toISOString(),
+      waktuKirim: submitTime,
     };
 
     const idx = store.submissions.findIndex((s) => s.id === sanitizedSub.id);

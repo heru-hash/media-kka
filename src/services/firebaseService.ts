@@ -58,7 +58,49 @@ const STORAGE_KEYS = {
   USERS: "kka_aphpi_users_v3",
   QUESTIONS: "kka_aphpi_questions_v3",
   SUBMISSIONS: "kka_aphpi_submissions_v2",
+  SUBMISSION_TOMBSTONES: "kka_aphpi_sub_tombstones_v1",
 };
+
+interface SubmissionTombstones {
+  deletedIds: Record<string, string>;
+  resetAllAt?: string;
+  classResetAt: Record<string, string>;
+}
+
+function readSubmissionTombstones(): SubmissionTombstones {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SUBMISSION_TOMBSTONES);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SubmissionTombstones>;
+      return {
+        deletedIds: parsed.deletedIds && typeof parsed.deletedIds === "object" ? parsed.deletedIds : {},
+        resetAllAt: typeof parsed.resetAllAt === "string" ? parsed.resetAllAt : undefined,
+        classResetAt: parsed.classResetAt && typeof parsed.classResetAt === "object" ? parsed.classResetAt : {},
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { deletedIds: {}, classResetAt: {} };
+}
+
+function writeSubmissionTombstones(t: SubmissionTombstones): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.SUBMISSION_TOMBSTONES, JSON.stringify(t));
+  } catch {
+    // ignore
+  }
+}
+
+function isLocallySuppressed(sub: StudentSubmission, t: SubmissionTombstones): boolean {
+  const sentAt = sub.waktuKirim || "";
+  if (t.resetAllAt && (!sentAt || sentAt <= t.resetAllAt)) return true;
+  const clsReset = sub.siswaKelas ? t.classResetAt[sub.siswaKelas] : undefined;
+  if (clsReset && (!sentAt || sentAt <= clsReset)) return true;
+  const delAt = t.deletedIds[sub.id];
+  if (delAt && (!sentAt || sentAt <= delAt)) return true;
+  return false;
+}
 
 const ADMIN_EMAIL = "heru@smanike-gresik.sch.id";
 
@@ -1017,7 +1059,10 @@ export async function fetchSubmissions(sessionUser?: UserAccount | null): Promis
       snap = await getDocs(qSiswa);
     }
 
-    const allCloudList = snap.docs.map((d) => d.data() as StudentSubmission);
+    const tombstones = readSubmissionTombstones();
+    const allCloudList = snap.docs
+      .map((d) => d.data() as StudentSubmission)
+      .filter((s) => !isLocallySuppressed(s, tombstones));
     const cloudList =
       (authUser.email || "").toLowerCase() === ADMIN_EMAIL || sessionUser?.role === "guru"
         ? allCloudList
@@ -1102,6 +1147,29 @@ export async function saveSubmission(submission: StudentSubmission): Promise<Stu
     guruEmail: submission.guruEmail || ADMIN_EMAIL,
   };
 
+  const tombstones = readSubmissionTombstones();
+  if (tombstones.deletedIds[enriched.id]) {
+    delete tombstones.deletedIds[enriched.id];
+    writeSubmissionTombstones(tombstones);
+  }
+  if (!serverAuthToken && isLocallySuppressed(enriched, tombstones)) {
+    const t = readSubmissionTombstones();
+    const maxBarrier = [
+      t.resetAllAt,
+      enriched.siswaKelas ? t.classResetAt[enriched.siswaKelas] : undefined,
+      t.deletedIds[enriched.id],
+    ]
+      .filter((x): x is string => Boolean(x))
+      .sort()
+      .pop();
+    if (maxBarrier) {
+      const parsed = Date.parse(maxBarrier);
+      enriched.waktuKirim = Number.isFinite(parsed)
+        ? new Date(parsed + 1).toISOString()
+        : new Date().toISOString();
+    }
+  }
+
   let next: StudentSubmission[];
   if (serverAuthToken) {
     const data = await apiFetchJson<{ submissions: StudentSubmission[] }>("/api/submissions", {
@@ -1161,6 +1229,108 @@ export async function saveSubmission(submission: StudentSubmission): Promise<Stu
       await setDoc(docRef, payload);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `hasil_ujian/${enriched.id}`);
+    }
+  }
+  return next;
+}
+
+export async function removeSubmission(submissionId: string): Promise<StudentSubmission[]> {
+  const tombstones = readSubmissionTombstones();
+  tombstones.deletedIds[submissionId] = new Date().toISOString();
+  writeSubmissionTombstones(tombstones);
+
+  let next: StudentSubmission[];
+  if (serverAuthToken) {
+    const data = await apiFetchJson<{ submissions: StudentSubmission[] }>(
+      `/api/submissions/${encodeURIComponent(submissionId)}`,
+      { method: "DELETE" }
+    );
+    next = data.submissions;
+  } else {
+    const local = readLocalList<StudentSubmission>(STORAGE_KEYS.SUBMISSIONS, []);
+    next = local.filter((s) => s.id !== submissionId);
+  }
+  writeLocalList(STORAGE_KEYS.SUBMISSIONS, next);
+
+  if (canUseCloudFirestore() && firebaseDbInstance) {
+    try {
+      await deleteDoc(doc(firebaseDbInstance, "hasil_ujian", submissionId));
+    } catch (err) {
+      if (serverAuthToken) {
+        console.warn("Non-fatal Firestore single submission delete warning:", err);
+      } else {
+        handleFirestoreError(err, OperationType.DELETE, `hasil_ujian/${submissionId}`);
+      }
+    }
+  }
+  return next;
+}
+
+export async function resetSubmissions(kelas?: string): Promise<StudentSubmission[]> {
+  const cleanClass = (kelas || "").trim();
+  const currentLocal = readLocalList<StudentSubmission>(STORAGE_KEYS.SUBMISSIONS, []);
+  const idsToDelete = new Set<string>(
+    currentLocal
+      .filter((s) => (!cleanClass ? true : s.siswaKelas === cleanClass))
+      .map((s) => s.id)
+  );
+
+  if (canUseCloudFirestore() && firebaseDbInstance) {
+    try {
+      const snap = await getDocs(
+        query(collection(firebaseDbInstance, "hasil_ujian"), where("nilaiOtomatis", ">=", 0))
+      );
+      snap.docs.forEach((d) => {
+        const sub = d.data() as StudentSubmission;
+        if (!cleanClass || sub.siswaKelas === cleanClass) {
+          idsToDelete.add(d.id);
+        }
+      });
+    } catch {
+      // ignore pre-scan error
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const tombstones = readSubmissionTombstones();
+  if (cleanClass) {
+    tombstones.classResetAt[cleanClass] = nowIso;
+  } else {
+    tombstones.resetAllAt = nowIso;
+    tombstones.classResetAt = {};
+    tombstones.deletedIds = {};
+  }
+  writeSubmissionTombstones(tombstones);
+
+  let next: StudentSubmission[];
+  if (serverAuthToken) {
+    const endpoint = cleanClass
+      ? `/api/submissions?kelas=${encodeURIComponent(cleanClass)}`
+      : "/api/submissions";
+    const data = await apiFetchJson<{ submissions: StudentSubmission[] }>(endpoint, {
+      method: "DELETE",
+    });
+    next = data.submissions;
+  } else {
+    next = cleanClass
+      ? currentLocal.filter((s) => s.siswaKelas !== cleanClass)
+      : [];
+  }
+  writeLocalList(STORAGE_KEYS.SUBMISSIONS, next);
+
+  if (canUseCloudFirestore() && firebaseDbInstance && idsToDelete.size > 0) {
+    try {
+      await Promise.all(
+        Array.from(idsToDelete).map((id) =>
+          deleteDoc(doc(firebaseDbInstance!, "hasil_ujian", id))
+        )
+      );
+    } catch (err) {
+      if (serverAuthToken) {
+        console.warn("Non-fatal Firestore reset submissions warning:", err);
+      } else {
+        handleFirestoreError(err, OperationType.DELETE, "hasil_ujian");
+      }
     }
   }
   return next;

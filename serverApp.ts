@@ -6,12 +6,14 @@ import {
   activateQuestionByStaff,
   authenticateCredentials,
   deleteQuestionByStaff,
+  deleteSubmissionByStaff,
   deleteUserByAdmin,
   exchangeGoogleSession,
   getPublicRoster,
   listQuestionsForCaller,
   listSubmissionsForCaller,
   listUsersForCaller,
+  resetSubmissionsByStaff,
   saveQuestionByStaff,
   saveSubmissionForCaller,
   upsertUserByAdmin,
@@ -241,6 +243,27 @@ export function createApiApp(): express.Express {
       return res.status(result.status).json({ error: "SUBMISSION_DENIED", message: result.error });
     }
     return res.json({ submissions: result.submissions });
+  });
+
+  app.delete("/api/submissions", async (req, res) => {
+    const caller = await requireRoles(req, res, ["guru", "admin"]);
+    if (!caller) return;
+    const rawKelas = typeof req.query.kelas === "string" ? req.query.kelas.trim() : "";
+    const submissions = await resetSubmissionsByStaff(rawKelas || undefined);
+    return res.json({ submissions });
+  });
+
+  app.delete("/api/submissions/:id", async (req, res) => {
+    const caller = await requireRoles(req, res, ["guru", "admin"]);
+    if (!caller) return;
+    const submissionId = String(req.params.id || "").trim();
+    if (!submissionId || submissionId.length > 128) {
+      return res
+        .status(400)
+        .json({ error: "INVALID_SUBMISSION_ID", message: "ID hasil ujian tidak valid." });
+    }
+    const submissions = await deleteSubmissionByStaff(submissionId);
+    return res.json({ submissions });
   });
 
   // Generate structured KKA APHPI exam question using Gemini API (staff only)
