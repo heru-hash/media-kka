@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { SCHOOL_INFO } from "../data/defaultData";
+import { isVercelMissingSessionSecret } from "../services/firebaseService";
 import { UserAccount, UserRole } from "../types";
 
 interface LoginViewProps {
@@ -74,25 +75,18 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const handleRoleSwitch = (role: UserRole) => {
     setSelectedRole(role);
     clearErrors();
+    setSelectedStudentId("");
+    setIdentifier("");
+    setPassword("");
     if (role !== "siswa") {
       setShowStudentFinder(false);
-    }
-    const cur = identifier.trim().toLowerCase();
-    if (role === "admin" && (cur.startsWith("x1-") || cur.startsWith("x2-") || cur.includes("@xaphpi") || cur === "guru" || cur === "guru@aphpi.sch.id")) {
-      setIdentifier("");
-      setPassword("");
-    } else if (role === "guru" && (cur.startsWith("x1-") || cur.startsWith("x2-") || cur.includes("@xaphpi") || cur === "admin" || cur === "admin@aphpi.sch.id" || cur === "heru@smanike-gresik.sch.id")) {
-      setIdentifier("");
-      setPassword("");
-    } else if (role === "siswa" && (cur === "admin" || cur === "admin@aphpi.sch.id" || cur === "heru@smanike-gresik.sch.id" || cur === "guru" || cur === "guru@aphpi.sch.id")) {
-      setIdentifier("");
-      setPassword("");
     }
   };
 
   const handlePickStudent = (student: UserAccount) => {
     setSelectedStudentId(student.id);
     setIdentifier(student.nisNip && student.nisNip !== "-" ? student.nisNip : student.email);
+    if (!password) setPassword("123");
     clearErrors();
   };
 
@@ -344,6 +338,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   type="button"
                   onClick={() => {
                     setIdentifier("admin");
+                    if (!password) setPassword("123");
                     clearErrors();
                   }}
                   className={`text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
@@ -360,6 +355,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   type="button"
                   onClick={() => {
                     setIdentifier("heru@smanike-gresik.sch.id");
+                    if (!password) setPassword("123");
                     clearErrors();
                   }}
                   className={`text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
@@ -385,6 +381,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 type="button"
                 onClick={() => {
                   setIdentifier("guru");
+                  if (!password) setPassword("123");
                   clearErrors();
                 }}
                 className={`w-full text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
@@ -470,6 +467,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </button>
               </div>
             </div>
+
+            {isVercelMissingSessionSecret() && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs"
+              >
+                Deployment Vercel terdeteksi tanpa <span className="font-mono-num font-semibold">SESSION_SECRET</span>. Tambahkan variabel environment <span className="font-mono-num font-semibold">SESSION_SECRET</span> di Vercel agar sesi login tidak terputus antar-request.
+              </div>
+            )}
 
             {activeError && (
               <div

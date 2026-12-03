@@ -69,6 +69,7 @@ export function createApiApp(): express.Express {
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
       sharedSync: true,
       vercel: Boolean(process.env.VERCEL),
+      sessionSecretConfigured: Boolean((process.env.SESSION_SECRET || "").trim()),
     });
   });
 

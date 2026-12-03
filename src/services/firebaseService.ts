@@ -71,6 +71,7 @@ let firestoreReachable = false;
 // In-memory server Bearer token (never persisted to localStorage/sessionStorage)
 let serverAuthToken: string | null = null;
 let serverSyncAvailable = false;
+let vercelMissingSessionSecret = false;
 
 export function getServerAuthHeaders(): Record<string, string> {
   if (!serverAuthToken) return {};
@@ -155,11 +156,18 @@ export function isFirebaseConfigured(cfg?: FirebaseConfig): boolean {
 
 async function testConnection(db: Firestore): Promise<boolean> {
   try {
-    await getDocFromServer(doc(db, "test", "connection"));
+    await Promise.race([
+      getDocFromServer(doc(db, "test", "connection")),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("timeout")), 2200)
+      ),
+    ]);
     return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes("the client is offline")) {
-      console.error("Please check your Firebase configuration.");
+    if (
+      error instanceof Error &&
+      (error.message.includes("the client is offline") || error.message === "timeout")
+    ) {
       return false;
     }
     return true;
@@ -171,15 +179,27 @@ export async function checkServerSyncHealth(): Promise<boolean> {
     const resp = await fetch("/api/health");
     if (!resp.ok) {
       serverSyncAvailable = false;
+      vercelMissingSessionSecret = false;
       return false;
     }
-    const data = (await resp.json()) as { ok?: boolean; sharedSync?: boolean };
+    const data = (await resp.json()) as {
+      ok?: boolean;
+      sharedSync?: boolean;
+      vercel?: boolean;
+      sessionSecretConfigured?: boolean;
+    };
     serverSyncAvailable = Boolean(data.ok && data.sharedSync);
+    vercelMissingSessionSecret = Boolean(data.vercel && data.sessionSecretConfigured === false);
     return serverSyncAvailable;
   } catch {
     serverSyncAvailable = false;
+    vercelMissingSessionSecret = false;
     return false;
   }
+}
+
+export function isVercelMissingSessionSecret(): boolean {
+  return vercelMissingSessionSecret;
 }
 
 export async function initFirebaseFromConfig(cfg?: FirebaseConfig): Promise<{
@@ -211,10 +231,15 @@ export async function initFirebaseFromConfig(cfg?: FirebaseConfig): Promise<{
       ? getFirestore(firebaseAppInstance, c.firestoreDatabaseId)
       : getFirestore(firebaseAppInstance);
 
-    firestoreReachable = await testConnection(firebaseDbInstance);
-    lastConnectionError = firestoreReachable
-      ? null
-      : "Koneksi Firestore tidak terjangkau (offline).";
+    firestoreReachable = true;
+    lastConnectionError = null;
+
+    void testConnection(firebaseDbInstance).then((reachable) => {
+      firestoreReachable = reachable;
+      lastConnectionError = reachable
+        ? null
+        : "Koneksi Firestore lambat atau sedang offline.";
+    });
 
     return { connected: firestoreReachable, mode: "firebase" };
   } catch (err) {
