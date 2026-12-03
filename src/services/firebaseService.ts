@@ -68,10 +68,19 @@ let firebaseDbInstance: Firestore | null = null;
 let lastConnectionError: string | null = null;
 let firestoreReachable = false;
 
-// In-memory server Bearer token (never persisted to localStorage/sessionStorage)
+// In-memory server Bearer token & stateless multi-instance recovery (never persisted to storage)
 let serverAuthToken: string | null = null;
+let inMemoryStatelessReauth: string | null = null;
 let serverSyncAvailable = false;
-let vercelMissingSessionSecret = false;
+
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
 
 export function getServerAuthHeaders(): Record<string, string> {
   if (!serverAuthToken) return {};
@@ -84,6 +93,7 @@ export function hasActiveServerSession(): boolean {
 
 export function clearServerSession(): void {
   serverAuthToken = null;
+  inMemoryStatelessReauth = null;
 }
 
 function stripPassword(user: UserAccount): UserAccount {
@@ -179,27 +189,18 @@ export async function checkServerSyncHealth(): Promise<boolean> {
     const resp = await fetch("/api/health");
     if (!resp.ok) {
       serverSyncAvailable = false;
-      vercelMissingSessionSecret = false;
       return false;
     }
     const data = (await resp.json()) as {
       ok?: boolean;
       sharedSync?: boolean;
-      vercel?: boolean;
-      sessionSecretConfigured?: boolean;
     };
     serverSyncAvailable = Boolean(data.ok && data.sharedSync);
-    vercelMissingSessionSecret = Boolean(data.vercel && data.sessionSecretConfigured === false);
     return serverSyncAvailable;
   } catch {
     serverSyncAvailable = false;
-    vercelMissingSessionSecret = false;
     return false;
   }
-}
-
-export function isVercelMissingSessionSecret(): boolean {
-  return vercelMissingSessionSecret;
 }
 
 export async function initFirebaseFromConfig(cfg?: FirebaseConfig): Promise<{
@@ -375,6 +376,7 @@ async function exchangeFirebaseUserForServerSessionInternal(
         error: data.message || "Verifikasi sesi Google di server gagal.",
       };
     }
+    inMemoryStatelessReauth = null;
     serverAuthToken = data.token;
     serverSyncAvailable = true;
     return { user: data.user };
@@ -646,13 +648,14 @@ export async function loginWithCredentials(
     throw new Error(data.message || "User atau kata sandi tidak sesuai.");
   }
 
+  inMemoryStatelessReauth = encodeUtf8Base64(`${clean}\n${password}`);
   serverAuthToken = data.token;
   serverSyncAvailable = true;
   return { user: data.user };
 }
 
 export async function logoutAccount(): Promise<void> {
-  serverAuthToken = null;
+  clearServerSession();
   if (firebaseAuthInstance?.currentUser) {
     try {
       await signOut(firebaseAuthInstance);
@@ -662,18 +665,43 @@ export async function logoutAccount(): Promise<void> {
   }
 }
 
-async function apiFetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(url, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...getServerAuthHeaders(),
-      ...(init?.headers || {}),
-    },
-  });
+export async function apiFetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const sendRequest = async (extraHeaders?: Record<string, string>) => {
+    return fetch(url, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...getServerAuthHeaders(),
+        ...(extraHeaders || {}),
+        ...(init?.headers || {}),
+      },
+    });
+  };
+
+  let resp = await sendRequest();
+
+  if (resp.status === 401) {
+    const fbUser = firebaseAuthInstance?.currentUser;
+    if (fbUser) {
+      try {
+        const freshIdToken = await fbUser.getIdToken(true);
+        resp = await sendRequest({ "X-Firebase-Id-Token": freshIdToken });
+      } catch {
+        // fall through
+      }
+    } else if (inMemoryStatelessReauth) {
+      resp = await sendRequest({ "X-Stateless-Reauth": inMemoryStatelessReauth });
+    }
+  }
+
+  const refreshedToken = resp.headers.get("X-Refreshed-Token");
+  if (refreshedToken) {
+    serverAuthToken = refreshedToken;
+  }
+
   const data = (await resp.json().catch(() => ({}))) as T & { message?: string; error?: string };
   if (resp.status === 401) {
-    serverAuthToken = null;
+    clearServerSession();
     const msg = data.message || "Sesi login telah berakhir. Silakan masuk kembali.";
     throw new Error(msg.includes("Sesi login") ? msg : `Sesi login berakhir: ${msg}`);
   }
@@ -1005,6 +1033,10 @@ export async function fetchSubmissions(sessionUser?: UserAccount | null): Promis
     writeLocalList(STORAGE_KEYS.SUBMISSIONS, merged);
     return merged;
   } catch (err) {
+    if (serverList !== null) {
+      console.warn("Non-fatal Firestore submissions mirror warning:", err);
+      return baseList;
+    }
     handleFirestoreError(err, OperationType.LIST, "hasil_ujian");
   }
 }

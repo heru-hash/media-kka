@@ -432,8 +432,9 @@ export async function verifySessionTokenAsync(token: string): Promise<StoredUser
     await syncRosterFromCloud(store);
     user = store.users.find((u) => u.id === decoded.sub);
   }
-  if (!user && decoded.role === "admin" && decoded.email === ADMIN_GOOGLE_EMAIL) {
-    user = store.users.find((u) => u.email.toLowerCase() === ADMIN_GOOGLE_EMAIL);
+  if (!user && decoded.email) {
+    const emailLower = decoded.email.toLowerCase();
+    user = store.users.find((u) => u.email.toLowerCase() === emailLower);
   }
   if (!user) {
     if (decoded.role === "siswa" && decoded.email) {

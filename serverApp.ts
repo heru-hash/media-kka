@@ -23,14 +23,51 @@ import type { ExamQuestion, StudentSubmission, UserAccount, UserRole } from "./s
 dotenv.config();
 
 function extractBearerToken(req: Request): string {
-  const header = req.headers.authorization || "";
-  if (!header.startsWith("Bearer ")) return "";
-  return header.slice("Bearer ".length).trim();
+  const raw = Array.isArray(req.headers.authorization)
+    ? req.headers.authorization[0] || ""
+    : req.headers.authorization || "";
+  const match = raw.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : "";
 }
 
 async function requireAuth(req: Request, res: Response): Promise<StoredUser | null> {
   const token = extractBearerToken(req);
-  const caller = await verifySessionTokenAsync(token);
+  let caller = await verifySessionTokenAsync(token);
+
+  if (!caller) {
+    const fbTokenRaw = req.headers["x-firebase-id-token"];
+    const fbToken = Array.isArray(fbTokenRaw) ? fbTokenRaw[0] || "" : fbTokenRaw || "";
+    if (fbToken.trim()) {
+      const exchanged = await exchangeGoogleSession({ idToken: fbToken.trim() });
+      if ("token" in exchanged) {
+        res.setHeader("X-Refreshed-Token", exchanged.token);
+        caller = await verifySessionTokenAsync(exchanged.token);
+      }
+    }
+  }
+
+  if (!caller) {
+    const reauthRaw = req.headers["x-stateless-reauth"];
+    const reauthHeader = Array.isArray(reauthRaw) ? reauthRaw[0] || "" : reauthRaw || "";
+    if (reauthHeader.trim()) {
+      try {
+        const decoded = Buffer.from(reauthHeader.trim(), "base64").toString("utf8");
+        const sepIdx = decoded.indexOf("\n");
+        if (sepIdx > 0) {
+          const idn = decoded.slice(0, sepIdx);
+          const pw = decoded.slice(sepIdx + 1);
+          const authRes = await authenticateCredentials(idn, pw);
+          if ("token" in authRes) {
+            res.setHeader("X-Refreshed-Token", authRes.token);
+            caller = await verifySessionTokenAsync(authRes.token);
+          }
+        }
+      } catch {
+        // invalid reauth header
+      }
+    }
+  }
+
   if (!caller) {
     res.status(401).json({
       error: "UNAUTHORIZED",

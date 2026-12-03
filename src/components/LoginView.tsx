@@ -14,7 +14,6 @@ import {
   Users,
 } from "lucide-react";
 import { SCHOOL_INFO } from "../data/defaultData";
-import { isVercelMissingSessionSecret } from "../services/firebaseService";
 import { UserAccount, UserRole } from "../types";
 
 interface LoginViewProps {
@@ -467,15 +466,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </button>
               </div>
             </div>
-
-            {isVercelMissingSessionSecret() && (
-              <div
-                role="alert"
-                className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs"
-              >
-                Deployment Vercel terdeteksi tanpa <span className="font-mono-num font-semibold">SESSION_SECRET</span>. Tambahkan variabel environment <span className="font-mono-num font-semibold">SESSION_SECRET</span> di Vercel agar sesi login tidak terputus antar-request.
-              </div>
-            )}
 
             {activeError && (
               <div

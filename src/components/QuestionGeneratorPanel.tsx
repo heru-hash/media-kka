@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, Cpu, FileUp, Sparkles, Upload } from "lucide-react";
 import { generateLocalAphpiQuestion } from "../data/defaultData";
-import { getServerAuthHeaders } from "../services/firebaseService";
+import { apiFetchJson } from "../services/firebaseService";
 import { ExamQuestion } from "../types";
 
 interface QuestionGeneratorPanelProps {
@@ -65,18 +65,13 @@ export const QuestionGeneratorPanel: React.FC<QuestionGeneratorPanelProps> = ({
 
     setLoadingAi(true);
     try {
-      const res = await fetch("/api/generate-question", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...getServerAuthHeaders(),
-        },
-        body: JSON.stringify({ topicText, focusCategory, difficulty }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.message || "Gagal menghasilkan soal melalui Gemini AI.");
-      }
+      const data = await apiFetchJson<{ question: any; source?: string }>(
+        "/api/generate-question",
+        {
+          method: "POST",
+          body: JSON.stringify({ topicText, focusCategory, difficulty }),
+        }
+      );
 
       const q = data.question;
       const constructed: ExamQuestion = {
