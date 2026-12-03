@@ -681,7 +681,7 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({
                     <p className="text-xs font-bold text-slate-800 mb-1">
                       Catatan Pembinaan Guru
                     </p>
-                    <p className="text-slate-700 text-xs leading-relaxed">
+                    <p className="text-slate-700 text-xs leading-relaxed whitespace-pre-line break-words">
                       {latestSubmission.catatanGuru ||
                         latestSubmission.interpretasi.saranPembinaanGuru}
                     </p>

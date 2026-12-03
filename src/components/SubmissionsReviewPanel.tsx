@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Award, CheckCircle2, Download, Eye, Printer, RefreshCw, RotateCcw, Search, ShieldAlert, Trash2, X } from "lucide-react";
 import { StudentSubmission, UserAccount } from "../types";
 import { FlowchartCanvas } from "./FlowchartCanvas";
@@ -39,6 +39,14 @@ export const SubmissionsReviewPanel: React.FC<SubmissionsReviewPanelProps> = ({
   const [mutatingDelete, setMutatingDelete] = useState(false);
   const [rekapNotice, setRekapNotice] = useState<string | null>(null);
   const [rekapError, setRekapError] = useState<string | null>(null);
+  const teacherNoteRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = teacherNoteRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(88, el.scrollHeight)}px`;
+  }, [teacherNote, selectedId]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -644,7 +652,7 @@ export const SubmissionsReviewPanel: React.FC<SubmissionsReviewPanelProps> = ({
                 </ul>
               </div>
             </div>
-            <p className="text-slate-700 pt-1">
+            <p className="text-slate-700 pt-1 whitespace-pre-line break-words leading-relaxed">
               <strong>Catatan Pembinaan Guru:</strong>{" "}
               {selected.catatanGuru || selected.interpretasi.saranPembinaanGuru}
             </p>
@@ -739,12 +747,13 @@ export const SubmissionsReviewPanel: React.FC<SubmissionsReviewPanelProps> = ({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Catatan / Umpan Balik Guru untuk Siswa
                 </label>
-                <input
-                  type="text"
+                <textarea
+                  ref={teacherNoteRef}
+                  rows={3}
                   value={teacherNote}
                   onChange={(e) => setTeacherNote(e.target.value)}
                   placeholder="Tulis catatan pembinaan atau apresiasi..."
-                  className="w-full min-h-[44px] px-3 py-2 bg-white border border-[#DCE7F0] rounded-xl text-sm text-[#0F2337]"
+                  className="w-full min-h-[88px] px-3 py-2.5 bg-white border border-[#DCE7F0] rounded-xl text-sm text-[#0F2337] leading-relaxed whitespace-pre-wrap break-words resize-y focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
                 />
               </div>
             </div>
