@@ -56,7 +56,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 }) => {
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
-  const [newPassword, setNewPassword] = useState("123");
+  const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<UserRole>("siswa");
   const [newKelas, setNewKelas] = useState("X APHPi 1");
   const [newNis, setNewNis] = useState("");
@@ -92,12 +92,16 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       setUserError("Nama lengkap dan email wajib diisi.");
       return;
     }
+    if (newRole !== "siswa" && !newPassword.trim()) {
+      setUserError("Kata sandi wajib diisi untuk akun Guru atau Admin.");
+      return;
+    }
     try {
       const created: UserAccount = {
         id: `usr-${Date.now()}`,
         nama: newName.trim(),
         email: newEmail.trim().toLowerCase(),
-        password: newPassword || "123",
+        password: newPassword.trim() || "123",
         role: newRole,
         kelas: newRole === "siswa" ? newKelas : undefined,
         nisNip: newNis.trim() || "-",
@@ -107,6 +111,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       await onUpsertUser(created);
       setNewName("");
       setNewEmail("");
+      setNewPassword("");
       setNewNis("");
       setUserMsg(`Akun "${created.nama}" (${created.role}) berhasil ditambahkan.`);
     } catch (err) {
@@ -381,7 +386,11 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                         ) : (
                           <div className="flex items-center gap-2">
                             <span className="text-slate-600">
-                              {u.hasCustomPassword ? "Kustom (Terenkripsi)" : "Bawaan (123)"}
+                              {u.hasCustomPassword
+                                ? "Kustom (Terenkripsi)"
+                                : u.role === "siswa"
+                                  ? "Bawaan Siswa (123)"
+                                  : "Terenkripsi (Aman)"}
                             </span>
                             <button
                               type="button"

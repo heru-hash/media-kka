@@ -85,23 +85,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const handlePickStudent = (student: UserAccount) => {
     setSelectedStudentId(student.id);
     setIdentifier(student.nisNip && student.nisNip !== "-" ? student.nisNip : student.email);
-    if (!password) setPassword("123");
     clearErrors();
   };
 
-  const handleQuickFillDemo = () => {
+  const handleQuickFillStudentDemo = () => {
     clearErrors();
-    if (selectedRole === "siswa") {
-      const sample = users.find((u) => u.role === "siswa" && u.aktif);
-      setIdentifier(sample?.nisNip || "X1-01");
-      setPassword(sample?.password || "123");
-    } else if (selectedRole === "guru") {
-      setIdentifier("guru@aphpi.sch.id");
-      setPassword("123");
-    } else {
-      setIdentifier("admin@aphpi.sch.id");
-      setPassword("123");
-    }
+    const sample = users.find((u) => u.role === "siswa" && u.aktif);
+    setIdentifier(sample?.nisNip || "X1-01");
+    setPassword("123");
   };
 
   const handleSubmitForm = async (e: React.FormEvent) => {
@@ -326,73 +317,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </div>
           )}
 
-          {/* Quick-Select Helper for Guru & Admin */}
-          {selectedRole === "admin" && (
-            <div className="mb-4 rounded-2xl border border-[#DCE7F0] bg-[#F8FBFD] p-3.5 space-y-2">
-              <p className="text-xs font-semibold text-[#0369A1]">
-                Pilih Akun Admin (klik untuk mengisi kolom User):
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIdentifier("admin");
-                    if (!password) setPassword("123");
-                    clearErrors();
-                  }}
-                  className={`text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
-                    identifier.trim().toLowerCase() === "admin" ||
-                    identifier.trim().toLowerCase() === "admin@aphpi.sch.id"
-                      ? "bg-sky-50 border-[#0369A1] text-[#0F2337]"
-                      : "bg-white border-[#DCE7F0] text-slate-700 hover:bg-sky-50/50"
-                  }`}
-                >
-                  <span className="block font-bold">Admin Lab APHPI</span>
-                  <span className="font-mono-num text-[11px] text-slate-500">User: admin · Sandi: 123</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIdentifier("heru@smanike-gresik.sch.id");
-                    if (!password) setPassword("123");
-                    clearErrors();
-                  }}
-                  className={`text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
-                    identifier.trim().toLowerCase() === "heru@smanike-gresik.sch.id" ||
-                    identifier.trim().toLowerCase() === "heru"
-                      ? "bg-sky-50 border-[#0369A1] text-[#0F2337]"
-                      : "bg-white border-[#DCE7F0] text-slate-700 hover:bg-sky-50/50"
-                  }`}
-                >
-                  <span className="block font-bold">Heru (Admin Utama)</span>
-                  <span className="font-mono-num text-[11px] text-slate-500">User: heru · Sandi: 123</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {selectedRole === "guru" && (
-            <div className="mb-4 rounded-2xl border border-[#DCE7F0] bg-[#F8FBFD] p-3.5 space-y-2">
-              <p className="text-xs font-semibold text-[#0369A1]">
-                Akun Guru Pengampu (klik untuk mengisi kolom User):
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setIdentifier("guru");
-                  if (!password) setPassword("123");
-                  clearErrors();
-                }}
-                className={`w-full text-left px-3 py-2 rounded-xl border text-xs transition-colors ${
-                  identifier.trim().toLowerCase() === "guru" ||
-                  identifier.trim().toLowerCase() === "guru@aphpi.sch.id"
-                    ? "bg-sky-50 border-[#0369A1] text-[#0F2337]"
-                    : "bg-white border-[#DCE7F0] text-slate-700 hover:bg-sky-50/50"
-                }`}
-              >
-                <span className="block font-bold">Guru Pengampu KKA APHPI</span>
-                <span className="font-mono-num text-[11px] text-slate-500">User: guru · Sandi: 123</span>
-              </button>
+          {/* Private Staff Notice (No credentials or emails shown) */}
+          {(selectedRole === "admin" || selectedRole === "guru") && (
+            <div className="mb-4 rounded-2xl border border-[#DCE7F0] bg-[#F8FBFD] px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-slate-600">
+              <Lock className="w-4 h-4 text-[#0369A1] shrink-0" />
+              <span>
+                Akses privat {selectedRole === "admin" ? "Admin" : "Guru Pengampu"}. Masukkan{" "}
+                <strong>User</strong> dan <strong>Kata Sandi</strong> Anda secara manual.
+              </span>
             </div>
           )}
 
@@ -417,8 +349,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     selectedRole === "siswa"
                       ? "Contoh: X1-01 atau nama lengkap"
                       : selectedRole === "guru"
-                        ? "Contoh: guru atau guru@aphpi.sch.id"
-                        : "Contoh: admin atau admin@aphpi.sch.id"
+                        ? "Masukkan username atau email guru"
+                        : "Masukkan username atau email admin"
                   }
                   className="w-full min-h-[44px] pl-10 pr-4 py-2 bg-[#F8FBFD] border border-[#DCE7F0] rounded-xl text-sm text-[#0F2337] focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
                 />
@@ -453,18 +385,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                <span>
-                  Sandi bawaan sekolah: <span className="font-mono-num font-semibold">123</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={handleQuickFillDemo}
-                  className="text-[#0369A1] hover:underline font-medium"
-                >
-                  Isi Uji Coba ({selectedRole === "siswa" ? "Siswa" : selectedRole === "guru" ? "Guru" : "Admin"})
-                </button>
-              </div>
+              {selectedRole === "siswa" && (
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                  <span>
+                    Sandi bawaan siswa: <span className="font-mono-num font-semibold">123</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleQuickFillStudentDemo}
+                    className="text-[#0369A1] hover:underline font-medium"
+                  >
+                    Isi Uji Coba (Siswa)
+                  </button>
+                </div>
+              )}
             </div>
 
             {activeError && (
@@ -514,9 +448,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </svg>
                 Masuk dengan Google (Sinkronisasi Firebase Cloud)
               </button>
-              <p className="text-[11px] text-center text-slate-500">
-                Akun Google Admin: <span className="font-mono-num">heru@smanike-gresik.sch.id</span>
-              </p>
             </div>
           )}
         </div>

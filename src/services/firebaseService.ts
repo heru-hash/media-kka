@@ -443,7 +443,7 @@ function formatGoogleAuthError(err: unknown): Error {
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes("auth/popup-blocked")) {
     return new Error(
-      "Jendela login Google diblokir oleh browser. Izinkan pop-up untuk situs ini atau gunakan login User & Kata Sandi di atas (misal: heru / admin, sandi: 123)."
+      "Jendela login Google diblokir oleh browser. Izinkan pop-up untuk situs ini atau gunakan form login User & Kata Sandi di atas."
     );
   }
   if (msg.includes("auth/popup-closed-by-user") || msg.includes("auth/cancelled-popup-request")) {
@@ -451,7 +451,7 @@ function formatGoogleAuthError(err: unknown): Error {
   }
   if (msg.includes("auth/unauthorized-domain")) {
     return new Error(
-      "Domain ini belum terdaftar di Authorized Domains Firebase Auth. Gunakan login User & Kata Sandi di atas (misal: heru atau admin, sandi: 123) untuk langsung masuk."
+      "Domain ini belum terdaftar di Authorized Domains Firebase Auth. Gunakan form login User & Kata Sandi di atas untuk masuk."
     );
   }
   if (
@@ -459,7 +459,7 @@ function formatGoogleAuthError(err: unknown): Error {
     msg.includes("auth/web-storage-unsupported")
   ) {
     return new Error(
-      "Browser membatasi pop-up Google di dalam iframe pratinjau. Gunakan login User & Kata Sandi di atas (admin / heru, sandi: 123) atau buka aplikasi di tab baru."
+      "Browser membatasi pop-up Google di dalam iframe pratinjau. Gunakan form login User & Kata Sandi di atas atau buka aplikasi di tab baru."
     );
   }
   if (msg.includes("auth/network-request-failed")) {

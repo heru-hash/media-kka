@@ -73,6 +73,8 @@ const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 const FIREBASE_CERTS_URL =
   "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 const ADMIN_GOOGLE_EMAIL = "heru@smanike-gresik.sch.id";
+const DEFAULT_ADMIN_PASSWORD_HASH =
+  "fbf932d6c70dcb0a3647eecfbd7564a2:688c806295f019012a837bb4f66e990d13420d544990e4bdf792dd388137aae28ad6c6062b3e605dd28d23580f51ada2bc289c63ed86cd7c371ccaa0d3884b1c";
 
 interface AppletFirebaseConfig {
   apiKey?: string;
@@ -294,6 +296,15 @@ function ensureStoreLoaded(): StoreData {
           parsed.classResetAt && typeof parsed.classResetAt === "object" ? parsed.classResetAt : {},
       };
       if (cachedStore.users.length > 0) {
+        let migrated = false;
+        cachedStore.users = cachedStore.users.map((u) => {
+          if (u.role === "admin" && !u.hasCustomPassword && verifyPasswordHash("123", u.passwordHash)) {
+            migrated = true;
+            return { ...u, passwordHash: DEFAULT_ADMIN_PASSWORD_HASH };
+          }
+          return u;
+        });
+        if (migrated) persistStore(cachedStore);
         return cachedStore;
       }
     } catch {
@@ -303,9 +314,15 @@ function ensureStoreLoaded(): StoreData {
 
   const seededUsers: StoredUser[] = DEFAULT_USERS.map((u) => {
     const { password, ...rest } = u;
+    const passwordHash =
+      rest.role === "admin"
+        ? password
+          ? hashPassword(password)
+          : DEFAULT_ADMIN_PASSWORD_HASH
+        : hashPassword(password || "123");
     return {
       ...rest,
-      passwordHash: hashPassword(password || ""),
+      passwordHash,
       hasCustomPassword: false,
     };
   });
@@ -335,7 +352,6 @@ async function syncRosterFromCloud(store: StoreData): Promise<void> {
       query(collection(db, "school_roster"), where("role", "in", ["siswa", "guru", "admin"]))
     );
     if (snap.empty) return;
-    const defaultPw = DEFAULT_USERS[0]?.password || "123";
     let changed = false;
     for (const d of snap.docs) {
       const r = d.data() as Partial<StoredUser>;
@@ -372,7 +388,8 @@ async function syncRosterFromCloud(store: StoreData): Promise<void> {
           nisNip: r.nisNip || "-",
           aktif: Boolean(r.aktif),
           dibuatPada: r.dibuatPada || new Date().toISOString(),
-          passwordHash: hashPassword(defaultPw),
+          passwordHash:
+            r.role === "admin" ? DEFAULT_ADMIN_PASSWORD_HASH : hashPassword("123"),
           hasCustomPassword: false,
         });
         changed = true;
